@@ -301,6 +301,7 @@ describe("createRequestHandler", () => {
   });
 
   test("a parent boundary catches errors from child before middleware", async () => {
+    let loads = 0;
     const handler = createRequestHandler({
       routes: [
         { id: "root", path: "/", file: "root.tsx" },
@@ -322,6 +323,9 @@ describe("createRequestHandler", () => {
               throw new Error("child middleware failed");
             },
           ],
+          loader: () => {
+            loads++;
+          },
         },
       },
     });
@@ -329,9 +333,11 @@ describe("createRequestHandler", () => {
     const res = await handler(new Request("http://x/child"));
     expect(res.status).toBe(503);
     expect(await res.text()).toBe("child middleware failed");
+    expect(loads).toBe(0);
   });
 
   test("without a boundary, before middleware masks errors but preserves thrown responses", async () => {
+    let loads = 0;
     const handler = createRequestHandler({
       routes: [{ id: "page", path: "/:kind", file: "page.tsx" }],
       mode: "production",
@@ -344,6 +350,9 @@ describe("createRequestHandler", () => {
               throw new Error("private details");
             },
           ],
+          loader: () => {
+            loads++;
+          },
         },
       },
     });
@@ -355,6 +364,7 @@ describe("createRequestHandler", () => {
     const response = await handler(new Request("http://x/response"));
     expect(response.status).toBe(418);
     expect(await response.text()).toBe("early exit");
+    expect(loads).toBe(0);
   });
 
   test("nearest error boundary catches loader errors", async () => {
