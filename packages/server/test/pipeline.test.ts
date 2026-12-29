@@ -300,6 +300,63 @@ describe("createRequestHandler", () => {
     expect((rejected as Response).status).toBe(418);
   });
 
+  test("a parent boundary catches errors from child before middleware", async () => {
+    const handler = createRequestHandler({
+      routes: [
+        { id: "root", path: "/", file: "root.tsx" },
+        { id: "child", path: "/child", file: "child.tsx", layouts: ["root"] },
+      ],
+      modules: {
+        root: {
+          errorBoundary: (_ctx, error) =>
+            new Response(
+              error instanceof Error ? error.message : "unexpected",
+              {
+                status: 503,
+              },
+            ),
+        },
+        child: {
+          before: [
+            () => {
+              throw new Error("child middleware failed");
+            },
+          ],
+        },
+      },
+    });
+
+    const res = await handler(new Request("http://x/child"));
+    expect(res.status).toBe(503);
+    expect(await res.text()).toBe("child middleware failed");
+  });
+
+  test("without a boundary, before middleware masks errors but preserves thrown responses", async () => {
+    const handler = createRequestHandler({
+      routes: [{ id: "page", path: "/:kind", file: "page.tsx" }],
+      mode: "production",
+      modules: {
+        page: {
+          before: [
+            (ctx) => {
+              if (ctx.params.kind === "response")
+                throw new Response("early exit", { status: 418 });
+              throw new Error("private details");
+            },
+          ],
+        },
+      },
+    });
+
+    const error = await handler(new Request("http://x/error"));
+    expect(error.status).toBe(500);
+    expect(await error.json()).toEqual({ error: "Internal Server Error" });
+
+    const response = await handler(new Request("http://x/response"));
+    expect(response.status).toBe(418);
+    expect(await response.text()).toBe("early exit");
+  });
+
   test("nearest error boundary catches loader errors", async () => {
     const routes = graph([
       { id: "root", path: "/", file: "root.tsx" },
